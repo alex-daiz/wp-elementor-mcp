@@ -119,6 +119,25 @@ class ElementorWordPressMCP {
     }
   }
 
+  /**
+   * Extracts JSON data from getElementorData response text.
+   * The response format is: debug info + "--- Elementor Data ---\n" + JSON
+   */
+  private extractElementorJsonFromText(text: string): any[] {
+    const separator = '--- Elementor Data ---\n';
+    const separatorIndex = text.indexOf(separator);
+
+    if (separatorIndex === -1) {
+      throw new McpError(
+        ErrorCode.InvalidRequest,
+        'Could not find Elementor data separator in response'
+      );
+    }
+
+    const jsonPart = text.substring(separatorIndex + separator.length);
+    return JSON.parse(jsonPart);
+  }
+
   private setupToolHandlers() {
     this.server.setRequestHandler(ListToolsRequestSchema, async () => {
       const tools: any[] = [];
@@ -875,6 +894,27 @@ class ElementorWordPressMCP {
             },
           },
           {
+            name: 'reorder_top_level_sections',
+            description: 'Reorder top-level sections/containers on a page. Use this to change the order of main page sections.',
+            inputSchema: {
+              type: 'object',
+              properties: {
+                post_id: {
+                  type: 'number',
+                  description: 'Post/Page ID',
+                },
+                section_ids: {
+                  type: 'array',
+                  description: 'Array of top-level section/container IDs in desired order',
+                  items: {
+                    type: 'string',
+                  },
+                },
+              },
+              required: ['post_id', 'section_ids'],
+            },
+          },
+          {
             name: 'copy_element_settings',
             description: 'Copy settings from one element to another',
             inputSchema: {
@@ -1059,6 +1099,8 @@ class ElementorWordPressMCP {
             return await this.deleteElementorElement(args as any);
           case 'reorder_elements':
             return await this.reorderElements(args as any);
+          case 'reorder_top_level_sections':
+            return await this.reorderTopLevelSections(args as any);
           case 'copy_element_settings':
             return await this.copyElementSettings(args as any);
           // Template Management
@@ -2021,10 +2063,10 @@ Visit the page to confirm changes are visible. If not, the cache clearing was in
         );
       }
       
-      // Parse current data
+      // Parse current data - extract JSON from the formatted response
       let elementorData: any[];
       try {
-        elementorData = JSON.parse(currentDataText);
+        elementorData = this.extractElementorJsonFromText(currentDataText);
       } catch (parseError) {
         throw new McpError(
           ErrorCode.InvalidRequest,
@@ -2163,10 +2205,10 @@ Visit the page to confirm changes are visible. If not, the cache clearing was in
         );
       }
       
-      // Parse current data
+      // Parse current data - extract JSON from the formatted response
       let elementorData: any[];
       try {
-        elementorData = JSON.parse(currentDataText);
+        elementorData = this.extractElementorJsonFromText(currentDataText);
       } catch (parseError) {
         throw new McpError(
           ErrorCode.InvalidRequest,
@@ -2234,10 +2276,10 @@ Visit the page to confirm changes are visible. If not, the cache clearing was in
         );
       }
       
-      // Parse current data
+      // Parse current data - extract JSON from the formatted response
       let elementorData: any[];
       try {
-        elementorData = JSON.parse(currentDataText);
+        elementorData = this.extractElementorJsonFromText(currentDataText);
       } catch (parseError) {
         throw new McpError(
           ErrorCode.InvalidRequest,
@@ -2322,10 +2364,10 @@ Visit the page to confirm changes are visible. If not, the cache clearing was in
         );
       }
       
-      // Parse current data
+      // Parse current data - extract JSON from the formatted response
       let elementorData: any[];
       try {
-        elementorData = JSON.parse(currentDataText);
+        elementorData = this.extractElementorJsonFromText(currentDataText);
       } catch (parseError) {
         throw new McpError(
           ErrorCode.InvalidRequest,
@@ -2495,10 +2537,10 @@ Visit the page to confirm changes are visible. If not, the cache clearing was in
         );
       }
       
-      // Parse current data
+      // Parse current data - extract JSON from the formatted response
       let elementorData: any[];
       try {
-        elementorData = JSON.parse(currentDataText);
+        elementorData = this.extractElementorJsonFromText(currentDataText);
       } catch (parseError) {
         throw new McpError(
           ErrorCode.InvalidRequest,
@@ -2735,7 +2777,7 @@ Backup Details:
       let elementorData: any[] = [];
       if (!currentDataText.includes('No Elementor data found')) {
         try {
-          elementorData = JSON.parse(currentDataText);
+          elementorData = this.extractElementorJsonFromText(currentDataText);
         } catch (parseError) {
           elementorData = [];
         }
@@ -2815,7 +2857,7 @@ Backup Details:
       let elementorData: any[] = [];
       if (!currentDataText.includes('No Elementor data found')) {
         try {
-          elementorData = JSON.parse(currentDataText);
+          elementorData = this.extractElementorJsonFromText(currentDataText);
         } catch (parseError) {
           elementorData = [];
         }
@@ -2887,7 +2929,7 @@ Backup Details:
       
       let elementorData: any[];
       try {
-        elementorData = JSON.parse(currentDataText);
+        elementorData = this.extractElementorJsonFromText(currentDataText);
       } catch (parseError) {
         throw new McpError(
           ErrorCode.InvalidRequest,
@@ -2977,7 +3019,7 @@ Backup Details:
       
       let elementorData: any[];
       try {
-        elementorData = JSON.parse(currentDataText);
+        elementorData = this.extractElementorJsonFromText(currentDataText);
       } catch (parseError) {
         throw new McpError(
           ErrorCode.InvalidRequest,
@@ -3060,7 +3102,7 @@ Backup Details:
       
       let elementorData: any[];
       try {
-        elementorData = JSON.parse(currentDataText);
+        elementorData = this.extractElementorJsonFromText(currentDataText);
       } catch (parseError) {
         throw new McpError(
           ErrorCode.InvalidRequest,
@@ -3088,6 +3130,7 @@ Backup Details:
         for (let element of elements) {
           // If column_id is specified, look for that specific column
           if (args.column_id && element.id === args.column_id && element.elType === 'column') {
+            if (!element.elements) element.elements = [];
             if (args.position !== undefined && args.position >= 0 && args.position < element.elements.length) {
               element.elements.splice(args.position, 0, newWidget);
             } else {
@@ -3095,26 +3138,42 @@ Backup Details:
             }
             return true;
           }
-          
-          // If section_id is specified, add to first column of that section
-          if (args.section_id && element.id === args.section_id && element.elType === 'section') {
-            if (element.elements && element.elements.length > 0) {
-              const firstColumn = element.elements[0];
-              if (args.position !== undefined && args.position >= 0 && args.position < firstColumn.elements.length) {
-                firstColumn.elements.splice(args.position, 0, newWidget);
+
+          // If section_id is specified, check for section OR container (modern Elementor)
+          if (args.section_id && element.id === args.section_id) {
+            if (element.elType === 'container') {
+              // For containers, add directly to the container's elements
+              if (!element.elements) element.elements = [];
+              if (args.position !== undefined && args.position >= 0 && args.position < element.elements.length) {
+                element.elements.splice(args.position, 0, newWidget);
               } else {
-                firstColumn.elements.push(newWidget);
+                element.elements.push(newWidget);
               }
+              return true;
+            } else if (element.elType === 'section') {
+              // For sections, add to first column
+              if (element.elements && element.elements.length > 0) {
+                const firstColumn = element.elements[0];
+                if (!firstColumn.elements) firstColumn.elements = [];
+                if (args.position !== undefined && args.position >= 0 && args.position < firstColumn.elements.length) {
+                  firstColumn.elements.splice(args.position, 0, newWidget);
+                } else {
+                  firstColumn.elements.push(newWidget);
+                }
+                return true;
+              }
+            }
+          }
+
+          // If no specific target, add to first available column or container
+          if (!args.section_id && !args.column_id) {
+            if (element.elType === 'column' || element.elType === 'container') {
+              if (!element.elements) element.elements = [];
+              element.elements.push(newWidget);
               return true;
             }
           }
-          
-          // If no specific target, add to first available column
-          if (!args.section_id && !args.column_id && element.elType === 'column') {
-            element.elements.push(newWidget);
-            return true;
-          }
-          
+
           // Recursively search
           if (element.elements && element.elements.length > 0) {
             if (findAndAddWidget(element.elements)) {
@@ -3176,7 +3235,7 @@ Backup Details:
       
       let elementorData: any[];
       try {
-        elementorData = JSON.parse(currentDataText);
+        elementorData = this.extractElementorJsonFromText(currentDataText);
       } catch (parseError) {
         throw new McpError(
           ErrorCode.InvalidRequest,
@@ -3203,13 +3262,22 @@ Backup Details:
       const findAndInsertWidget = (elements: any[], parent: any): boolean => {
         for (let i = 0; i < elements.length; i++) {
           const element = elements[i];
-          
+
           if (element.id === args.target_element_id) {
-            const insertIndex = args.insert_position === 'before' ? i : i + 1;
-            parent.elements.splice(insertIndex, 0, newWidget);
+            if (args.insert_position === 'inside') {
+              // Insert inside the target element (as a child)
+              if (!element.elements) {
+                element.elements = [];
+              }
+              element.elements.push(newWidget);
+            } else {
+              // Insert before or after in parent's elements array
+              const insertIndex = args.insert_position === 'before' ? i : i + 1;
+              parent.elements.splice(insertIndex, 0, newWidget);
+            }
             return true;
           }
-          
+
           if (element.elements && element.elements.length > 0) {
             if (findAndInsertWidget(element.elements, element)) {
               return true;
@@ -3272,7 +3340,7 @@ Backup Details:
       
       let elementorData: any[];
       try {
-        elementorData = JSON.parse(currentDataText);
+        elementorData = this.extractElementorJsonFromText(currentDataText);
       } catch (parseError) {
         throw new McpError(
           ErrorCode.InvalidRequest,
@@ -3417,7 +3485,7 @@ Backup Details:
       
       let elementorData: any[];
       try {
-        elementorData = JSON.parse(currentDataText);
+        elementorData = this.extractElementorJsonFromText(currentDataText);
       } catch (parseError) {
         throw new McpError(
           ErrorCode.InvalidRequest,
@@ -3458,6 +3526,7 @@ Backup Details:
         for (let element of elements) {
           // If column_id is specified, look for that specific column
           if (args.target_column_id && element.id === args.target_column_id && element.elType === 'column') {
+            if (!element.elements) element.elements = [];
             if (args.position !== undefined && args.position >= 0 && args.position < element.elements.length) {
               element.elements.splice(args.position, 0, widgetToMove);
             } else {
@@ -3465,20 +3534,33 @@ Backup Details:
             }
             return true;
           }
-          
-          // If section_id is specified, add to first column of that section
-          if (args.target_section_id && element.id === args.target_section_id && element.elType === 'section') {
-            if (element.elements && element.elements.length > 0) {
-              const firstColumn = element.elements[0];
-              if (args.position !== undefined && args.position >= 0 && args.position < firstColumn.elements.length) {
-                firstColumn.elements.splice(args.position, 0, widgetToMove);
+
+          // If section_id is specified, check for section OR container (modern Elementor)
+          if (args.target_section_id && element.id === args.target_section_id) {
+            if (element.elType === 'container') {
+              // For containers, add directly to the container's elements
+              if (!element.elements) element.elements = [];
+              if (args.position !== undefined && args.position >= 0 && args.position < element.elements.length) {
+                element.elements.splice(args.position, 0, widgetToMove);
               } else {
-                firstColumn.elements.push(widgetToMove);
+                element.elements.push(widgetToMove);
               }
               return true;
+            } else if (element.elType === 'section') {
+              // For sections, add to first column
+              if (element.elements && element.elements.length > 0) {
+                const firstColumn = element.elements[0];
+                if (!firstColumn.elements) firstColumn.elements = [];
+                if (args.position !== undefined && args.position >= 0 && args.position < firstColumn.elements.length) {
+                  firstColumn.elements.splice(args.position, 0, widgetToMove);
+                } else {
+                  firstColumn.elements.push(widgetToMove);
+                }
+                return true;
+              }
             }
           }
-          
+
           if (element.elements && element.elements.length > 0) {
             if (findTargetAndAddWidget(element.elements)) {
               return true;
@@ -3538,7 +3620,7 @@ Backup Details:
       
       let elementorData: any[];
       try {
-        elementorData = JSON.parse(currentDataText);
+        elementorData = this.extractElementorJsonFromText(currentDataText);
       } catch (parseError) {
         throw new McpError(
           ErrorCode.InvalidRequest,
@@ -3618,7 +3700,7 @@ Backup Details:
       
       let elementorData: any[];
       try {
-        elementorData = JSON.parse(currentDataText);
+        elementorData = this.extractElementorJsonFromText(currentDataText);
       } catch (parseError) {
         throw new McpError(
           ErrorCode.InvalidRequest,
@@ -3697,6 +3779,85 @@ Backup Details:
     }
   }
 
+  private async reorderTopLevelSections(args: { post_id: number; section_ids: string[] }) {
+    this.ensureAuthenticated();
+
+    try {
+      // Get current Elementor data
+      const currentElementorData = await this.getElementorData({ post_id: args.post_id });
+      const currentDataText = currentElementorData.content[0].text;
+
+      if (currentDataText.includes('No Elementor data found')) {
+        throw new McpError(
+          ErrorCode.InvalidRequest,
+          `No Elementor data found for post/page ID ${args.post_id}`
+        );
+      }
+
+      let elementorData: any[];
+      try {
+        elementorData = this.extractElementorJsonFromText(currentDataText);
+      } catch (parseError) {
+        throw new McpError(
+          ErrorCode.InvalidRequest,
+          `Failed to parse current Elementor data: ${parseError}`
+        );
+      }
+
+      // Get current top-level section IDs
+      const currentIds = elementorData.map(el => el.id);
+
+      // Validate that all provided IDs exist
+      for (const id of args.section_ids) {
+        if (!currentIds.includes(id)) {
+          throw new McpError(
+            ErrorCode.InvalidRequest,
+            `Section ID ${id} not found in top-level elements. Available IDs: ${currentIds.join(', ')}`
+          );
+        }
+      }
+
+      // Reorder: first add sections in the specified order
+      const newElementorData: any[] = [];
+      for (const sectionId of args.section_ids) {
+        const section = elementorData.find(el => el.id === sectionId);
+        if (section) {
+          newElementorData.push(section);
+        }
+      }
+
+      // Then add any sections that weren't in the reorder list (preserve them at the end)
+      for (const section of elementorData) {
+        if (!args.section_ids.includes(section.id)) {
+          newElementorData.push(section);
+        }
+      }
+
+      // Update the page
+      await this.updateElementorData({
+        post_id: args.post_id,
+        elementor_data: JSON.stringify(newElementorData)
+      });
+
+      return {
+        content: [
+          {
+            type: 'text',
+            text: `Top-level sections reordered successfully!\nNew order: ${newElementorData.map(el => el.id).join(', ')}`,
+          },
+        ],
+      };
+    } catch (error: any) {
+      if (error instanceof McpError) {
+        throw error;
+      }
+      throw new McpError(
+        ErrorCode.InvalidRequest,
+        `Failed to reorder top-level sections: ${error.message}`
+      );
+    }
+  }
+
   private async copyElementSettings(args: { post_id: number; source_element_id: string; target_element_id: string; settings_to_copy?: string[] }) {
     this.ensureAuthenticated();
     
@@ -3714,7 +3875,7 @@ Backup Details:
       
       let elementorData: any[];
       try {
-        elementorData = JSON.parse(currentDataText);
+        elementorData = this.extractElementorJsonFromText(currentDataText);
       } catch (parseError) {
         throw new McpError(
           ErrorCode.InvalidRequest,
@@ -3818,7 +3979,7 @@ Backup Details:
       
       let elementorData: any[];
       try {
-        elementorData = JSON.parse(currentDataText);
+        elementorData = this.extractElementorJsonFromText(currentDataText);
       } catch (parseError) {
         throw new McpError(
           ErrorCode.InvalidRequest,
@@ -3914,7 +4075,7 @@ Backup Details:
       
       let elementorData: any[];
       try {
-        elementorData = JSON.parse(currentDataText);
+        elementorData = this.extractElementorJsonFromText(currentDataText);
       } catch (parseError) {
         throw new McpError(
           ErrorCode.InvalidRequest,
